@@ -1,0 +1,5 @@
+{
+  "name": "Pax Ents App",
+  "description": "A platform for displaying products, managing inventory, and processing customer orders.",
+  "requestFramePermissions": []
+}

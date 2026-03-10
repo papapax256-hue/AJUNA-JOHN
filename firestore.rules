@@ -1,0 +1,85 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: products
+    // Document ID: auto-generated
+    // Fields:
+    //   - name: string (required, 1-100 chars)
+    //   - description: string (required, 1-1000 chars)
+    //   - price: number (required, positive)
+    //   - quantity: int (required, non-negative)
+    //   - image_url: string (required, valid URL)
+    //   - createdAt: timestamp (required)
+    //   - authorUid: string (required, matches creator)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.authorUid;
+    }
+
+    function isValidUrl(url) {
+      return url is string && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Domain Validator for Products
+    function isValidProduct(data) {
+      return hasRequiredFields(['name', 'description', 'price', 'quantity', 'image_url', 'createdAt', 'authorUid']) &&
+             hasOnlyAllowedFields(['name', 'description', 'price', 'quantity', 'image_url', 'createdAt', 'authorUid']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.description is string && data.description.size() > 0 && data.description.size() <= 1000 &&
+             data.price is number && data.price > 0 &&
+             data.quantity is int && data.quantity >= 0 &&
+             isValidUrl(data.image_url) &&
+             data.createdAt is timestamp &&
+             data.authorUid == request.auth.uid;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /products/{productId} {
+      // Anyone can view products
+      allow read: if true;
+
+      // Authenticated users can create products
+      allow create: if isAuthenticated() && isValidProduct(request.resource.data);
+
+      // Only the author can update or delete their products
+      allow update: if isDocOwner() && isValidProduct(request.resource.data) && 
+                      request.resource.data.createdAt == resource.data.createdAt; // createdAt is immutable
+      
+      allow delete: if isDocOwner();
+    }
+
+    // Default deny
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}
